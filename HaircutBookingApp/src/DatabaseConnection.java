@@ -76,7 +76,7 @@ public class DatabaseConnection {
             stmt.execute(seedBarbers);
             stmt.execute(seedServices);
         } catch (SQLException e) {
-            System.err.println("Database initialization failed: " + e.getMessage());
+            throw new IllegalStateException("Failed to initialize SQLite database", e);
         }
     }
 }
