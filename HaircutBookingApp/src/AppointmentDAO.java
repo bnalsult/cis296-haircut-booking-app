@@ -12,7 +12,32 @@ import model.Appointment;
 
 public class AppointmentDAO {
 
+    public boolean hasConflict(int barberId, LocalDateTime appointmentTime) throws SQLException {
+        String sql = """
+            SELECT COUNT(*)
+            FROM appointments
+            WHERE barber_id = ?
+              AND appointment_time = ?
+              AND status = 'CONFIRMED'
+            """;
+
+        try (Connection conn = DatabaseConnection.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+
+            stmt.setInt(1, barberId);
+            stmt.setString(2, appointmentTime.toString());
+
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
     public boolean save(Appointment appointment) throws SQLException {
+        if (hasConflict(appointment.getBarberId(), appointment.getAppointmentTime())) {
+            return false;
+        }
+
         String sql = """
             INSERT INTO appointments (customer_name, barber_id, service_id, appointment_time, status)
             VALUES (?, ?, ?, ?, ?)
