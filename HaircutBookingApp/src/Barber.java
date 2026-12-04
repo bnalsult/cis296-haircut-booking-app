@@ -6,33 +6,34 @@ public class Barber {
     private String specialty;
 
     public Barber(int id, String name, String specialty) {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Barber name cannot be blank.");
+        }
+        if (specialty == null || specialty.trim().isEmpty()) {
+            throw new IllegalArgumentException("Specialty cannot be blank.");
+        }
         this.id = id;
-        this.name = name;
-        this.specialty = specialty;
+        this.name = name.trim();
+        this.specialty = specialty.trim();
     }
 
-    public int getId() {
-        return id;
-    }
+    public int getId() { return id; }
+    public void setId(int id) { this.id = id; }
 
-    public void setId(int id) {
-        this.id = id;
-    }
-
-    public String getName() {
-        return name;
-    }
-
+    public String getName() { return name; }
     public void setName(String name) {
-        this.name = name;
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Barber name cannot be blank.");
+        }
+        this.name = name.trim();
     }
 
-    public String getSpecialty() {
-        return specialty;
-    }
-
+    public String getSpecialty() { return specialty; }
     public void setSpecialty(String specialty) {
-        this.specialty = specialty;
+        if (specialty == null || specialty.trim().isEmpty()) {
+            throw new IllegalArgumentException("Specialty cannot be blank.");
+        }
+        this.specialty = specialty.trim();
     }
 
     @Override
