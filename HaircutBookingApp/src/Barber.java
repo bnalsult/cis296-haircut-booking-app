@@ -4,6 +4,7 @@ public class Barber {
     private int id;
     private String name;
     private String specialty;
+    private boolean favorite;
 
     public Barber(int id, String name, String specialty) {
         this.id = id;
@@ -35,8 +36,16 @@ public class Barber {
         this.specialty = specialty;
     }
 
+    public boolean isFavorite() {
+        return favorite;
+    }
+
+    public void setFavorite(boolean favorite) {
+        this.favorite = favorite;
+    }
+
     @Override
     public String toString() {
-        return name + " (" + specialty + ")";
+        return (favorite ? "\u2605 " : "") + name + " (" + specialty + ")";
     }
 }
