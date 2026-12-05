@@ -2,6 +2,10 @@ package model;
 
 public enum BookingResult {
     BOOKED,
+    INVALID_START_TIME,
+    ALREADY_HAS_APPOINTMENT,
+    IN_THE_PAST,
+    OUTSIDE_SHIFT,
     SLOT_TAKEN,
     REWARD_UNAVAILABLE,
     WRONG_SERVICE,

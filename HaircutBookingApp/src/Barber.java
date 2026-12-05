@@ -7,34 +7,33 @@ public class Barber {
     private boolean favorite;
 
     public Barber(int id, String name, String specialty) {
-        if (name == null || name.trim().isEmpty()) {
-            throw new IllegalArgumentException("Barber name cannot be blank.");
-        }
-        if (specialty == null || specialty.trim().isEmpty()) {
-            throw new IllegalArgumentException("Specialty cannot be blank.");
-        }
         this.id = id;
-        this.name = name.trim();
-        this.specialty = specialty.trim();
+        this.name = name;
+        this.specialty = specialty;
     }
 
-    public int getId() { return id; }
-    public void setId(int id) { this.id = id; }
+    public int getId() {
+        return id;
+    }
 
-    public String getName() { return name; }
+    public void setId(int id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
     public void setName(String name) {
-        if (name == null || name.trim().isEmpty()) {
-            throw new IllegalArgumentException("Barber name cannot be blank.");
-        }
-        this.name = name.trim();
+        this.name = name;
     }
 
-    public String getSpecialty() { return specialty; }
+    public String getSpecialty() {
+        return specialty;
+    }
+
     public void setSpecialty(String specialty) {
-        if (specialty == null || specialty.trim().isEmpty()) {
-            throw new IllegalArgumentException("Specialty cannot be blank.");
-        }
-        this.specialty = specialty.trim();
+        this.specialty = specialty;
     }
 
     public boolean isFavorite() {

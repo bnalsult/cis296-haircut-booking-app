@@ -30,4 +30,22 @@ public class ServiceDAO {
         }
         return services;
     }
+
+    /** Package-private so booking code can read a service inside its own transaction. Null if not found. */
+    Service findById(Connection conn, int serviceId) throws SQLException {
+        String sql = "SELECT id, title, duration_minutes, price FROM services WHERE id = ?";
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setInt(1, serviceId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new Service(
+                        rs.getInt("id"),
+                        rs.getString("title"),
+                        rs.getInt("duration_minutes"),
+                        rs.getDouble("price"));
+            }
+        }
+    }
 }

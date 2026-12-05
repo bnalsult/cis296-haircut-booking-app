@@ -7,45 +7,41 @@ public class Service {
     private double price;
 
     public Service(int id, String title, int durationMinutes, double price) {
-        if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("Service title cannot be blank.");
-        }
-        if (durationMinutes <= 0) {
-            throw new IllegalArgumentException("Duration must be greater than 0 minutes.");
-        }
-        if (price < 0) {
-            throw new IllegalArgumentException("Price cannot be negative.");
-        }
         this.id = id;
-        this.title = title.trim();
-        this.durationMinutes = durationMinutes;
+        this.title = title;
+        this.durationMinutes = BlockPolicy.requireValidDuration(durationMinutes);
         this.price = price;
     }
 
-    public int getId() { return id; }
-    public void setId(int id) { this.id = id; }
+    public int getId() {
+        return id;
+    }
 
-    public String getTitle() { return title; }
+    public void setId(int id) {
+        this.id = id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
     public void setTitle(String title) {
-        if (title == null || title.trim().isEmpty()) {
-            throw new IllegalArgumentException("Service title cannot be blank.");
-        }
-        this.title = title.trim();
+        this.title = title;
     }
 
-    public int getDurationMinutes() { return durationMinutes; }
+    public int getDurationMinutes() {
+        return durationMinutes;
+    }
+
     public void setDurationMinutes(int durationMinutes) {
-        if (durationMinutes <= 0) {
-            throw new IllegalArgumentException("Duration must be greater than 0 minutes.");
-        }
-        this.durationMinutes = durationMinutes;
+        this.durationMinutes = BlockPolicy.requireValidDuration(durationMinutes);
     }
 
-    public double getPrice() { return price; }
+    public double getPrice() {
+        return price;
+    }
+
     public void setPrice(double price) {
-        if (price < 0) {
-            throw new IllegalArgumentException("Price cannot be negative.");
-        }
         this.price = price;
     }
 

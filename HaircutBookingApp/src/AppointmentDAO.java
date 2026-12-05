@@ -14,35 +14,13 @@ import model.Appointment;
 import model.BookingResult;
 import model.Reward;
 import model.RewardPolicy;
+import model.Service;
+import model.TimeSlot;
 
 public class AppointmentDAO {
 
     private final RewardDAO rewardDAO = new RewardDAO();
-
-    public boolean hasConflict(int barberId, LocalDateTime appointmentTime) throws SQLException {
-        try (Connection conn = DatabaseConnection.getConnection()) {
-            return hasConflict(conn, barberId, appointmentTime);
-        }
-    }
-
-    private boolean hasConflict(Connection conn, int barberId, LocalDateTime appointmentTime) throws SQLException {
-        String sql = """
-            SELECT COUNT(*)
-            FROM appointments
-            WHERE barber_id = ?
-              AND appointment_time = ?
-              AND status = 'CONFIRMED'
-            """;
-
-        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-            stmt.setInt(1, barberId);
-            stmt.setString(2, appointmentTime.toString());
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                return rs.next() && rs.getInt(1) > 0;
-            }
-        }
-    }
+    private final ServiceDAO serviceDAO = new ServiceDAO();
 
     /** Books without using a reward. */
     public boolean save(Appointment appointment) throws SQLException {
@@ -51,20 +29,38 @@ public class AppointmentDAO {
 
     /**
      * Books an appointment, optionally redeeming a reward from the catalog (rewardId = null for none).
-     * Every reward requirement is checked, and points are spent, in the same transaction as the
-     * booking, so points are never spent on a booking that didn't go through.
+     *
+     * A customer can only have one upcoming (confirmed, not yet finished) appointment at a time.
+     * The appointment must start on a 15-minute mark, fit entirely inside one of the barber's shifts and must not overlap any
+     * appointment already booked with that barber. The check and the insert happen in one write
+     * transaction, so two customers can never take the same time. Points are only spent if the
+     * booking goes through.
      */
     public BookingResult save(Appointment appointment, Integer rewardId) throws SQLException {
         try (Connection conn = DatabaseConnection.getConnection()) {
-            conn.setAutoCommit(false);
+            DbUtil.begin(conn);
             try {
-                if (hasConflict(conn, appointment.getBarberId(), appointment.getAppointmentTime())) {
-                    conn.rollback();
-                    return BookingResult.SLOT_TAKEN;
+                Service service = serviceDAO.findById(conn, appointment.getServiceId());
+                if (service == null) {
+                    throw new IllegalArgumentException("Unknown service id: " + appointment.getServiceId());
                 }
 
-                double price = servicePrice(conn, appointment.getServiceId());
                 String customer = appointment.getCustomerName();
+                if (findUpcoming(conn, customer).isPresent()) {
+                    DbUtil.rollback(conn);
+                    return BookingResult.ALREADY_HAS_APPOINTMENT;
+                }
+
+                LocalDateTime start = appointment.getAppointmentTime();
+                TimeSlot wanted = new TimeSlot(start, start.plusMinutes(service.getDurationMinutes()));
+                Optional<BookingResult> unavailable =
+                        AvailabilityDAO.checkBookable(conn, appointment.getBarberId(), wanted);
+                if (unavailable.isPresent()) {
+                    DbUtil.rollback(conn);
+                    return unavailable.get();
+                }
+
+                double price = service.getPrice();
                 int pointsSpent = 0;
 
                 if (rewardId != null) {
@@ -75,11 +71,11 @@ public class AppointmentDAO {
                             rewardDAO.getLifetimeVisits(conn, customer),
                             appointment.getServiceId());
                     if (problem.isPresent()) {
-                        conn.rollback();
+                        DbUtil.rollback(conn);
                         return problem.get();
                     }
                     if (!rewardDAO.spendPoints(conn, customer, reward.getPointsCost())) {
-                        conn.rollback();
+                        DbUtil.rollback(conn);
                         return BookingResult.NOT_ENOUGH_POINTS;
                     }
                     pointsSpent = reward.getPointsCost();
@@ -99,7 +95,7 @@ public class AppointmentDAO {
                     stmt.setString(1, customer);
                     stmt.setInt(2, appointment.getBarberId());
                     stmt.setInt(3, appointment.getServiceId());
-                    stmt.setString(4, appointment.getAppointmentTime().toString());
+                    stmt.setString(4, DbUtil.fmt(start));
                     stmt.setString(5, appointment.getStatus());
                     if (rewardId == null) {
                         stmt.setNull(6, Types.INTEGER);
@@ -111,23 +107,11 @@ public class AppointmentDAO {
                     stmt.executeUpdate();
                 }
 
-                conn.commit();
+                DbUtil.commit(conn);
                 return BookingResult.BOOKED;
             } catch (SQLException | RuntimeException e) {
-                conn.rollback();
+                DbUtil.rollback(conn);
                 throw e;
-            }
-        }
-    }
-
-    private double servicePrice(Connection conn, int serviceId) throws SQLException {
-        try (PreparedStatement stmt = conn.prepareStatement("SELECT price FROM services WHERE id = ?")) {
-            stmt.setInt(1, serviceId);
-            try (ResultSet rs = stmt.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalArgumentException("Unknown service id: " + serviceId);
-                }
-                return rs.getDouble("price");
             }
         }
     }
@@ -145,21 +129,7 @@ public class AppointmentDAO {
              ResultSet rs = stmt.executeQuery()) {
 
             while (rs.next()) {
-                int rewardId = rs.getInt("reward_id");
-                Integer rewardIdOrNull = rs.wasNull() ? null : rewardId;
-                double finalPrice = rs.getDouble("final_price");
-                Double finalPriceOrNull = rs.wasNull() ? null : finalPrice;
-                appointments.add(new Appointment(
-                        rs.getInt("id"),
-                        rs.getString("customer_name"),
-                        rs.getInt("barber_id"),
-                        rs.getInt("service_id"),
-                        LocalDateTime.parse(rs.getString("appointment_time")),
-                        rs.getString("status"),
-                        rewardIdOrNull,
-                        rs.getInt("points_spent"),
-                        finalPriceOrNull
-                ));
+                appointments.add(mapAppointment(rs));
             }
         }
         return appointments;
@@ -167,12 +137,13 @@ public class AppointmentDAO {
 
     /**
      * Changes an appointment's status. Only CONFIRMED appointments can change.
-     * COMPLETED earns points per RewardPolicy; CANCELLED refunds the points that
-     * were spent on a reward for that appointment. Returns false if nothing was changed.
+     * COMPLETED earns points per RewardPolicy; CANCELLED refunds the points that were spent on a
+     * reward for that appointment and frees the barber's time for other customers.
+     * Returns false if nothing was changed.
      */
     public boolean updateStatus(int appointmentId, String status) throws SQLException {
         try (Connection conn = DatabaseConnection.getConnection()) {
-            conn.setAutoCommit(false);
+            DbUtil.begin(conn);
             try {
                 String customerName;
                 int pointsSpent;
@@ -186,7 +157,7 @@ public class AppointmentDAO {
                     stmt.setInt(1, appointmentId);
                     try (ResultSet rs = stmt.executeQuery()) {
                         if (!rs.next() || !"CONFIRMED".equals(rs.getString("status"))) {
-                            conn.rollback();
+                            DbUtil.rollback(conn);
                             return false;
                         }
                         customerName = rs.getString("customer_name");
@@ -207,12 +178,69 @@ public class AppointmentDAO {
                     rewardDAO.addPoints(conn, customerName, pointsSpent);
                 }
 
-                conn.commit();
+                DbUtil.commit(conn);
                 return true;
-            } catch (SQLException e) {
-                conn.rollback();
+            } catch (SQLException | RuntimeException e) {
+                DbUtil.rollback(conn);
                 throw e;
             }
         }
+    }
+
+    /**
+     * The customer's upcoming appointment, if any: CONFIRMED and not finished yet. Names are matched
+     * ignoring case and surrounding spaces, so "Alice" and " alice" are the same person here.
+     */
+    public Optional<Appointment> findUpcomingFor(String customerName) throws SQLException {
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            return findUpcoming(conn, customerName);
+        }
+    }
+
+    private Optional<Appointment> findUpcoming(Connection conn, String customerName) throws SQLException {
+        // An appointment that started up to a day ago might still be running, so look back a day,
+        // then keep only the ones whose end time is still in the future.
+        String sql = """
+            SELECT a.id, a.customer_name, a.barber_id, a.service_id, a.appointment_time, a.status,
+                   a.reward_id, a.points_spent, a.final_price, s.duration_minutes
+            FROM appointments a JOIN services s ON s.id = a.service_id
+            WHERE LOWER(TRIM(a.customer_name)) = LOWER(TRIM(?))
+              AND a.status = 'CONFIRMED'
+              AND a.appointment_time >= ?
+            ORDER BY a.appointment_time
+            """;
+        LocalDateTime now = LocalDateTime.now();
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, customerName);
+            stmt.setString(2, DbUtil.fmt(now.minusDays(1)));
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    Appointment appointment = mapAppointment(rs);
+                    LocalDateTime end = appointment.getAppointmentTime().plusMinutes(rs.getInt("duration_minutes"));
+                    if (end.isAfter(now)) {
+                        return Optional.of(appointment);
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Appointment mapAppointment(ResultSet rs) throws SQLException {
+        int rewardId = rs.getInt("reward_id");
+        Integer rewardIdOrNull = rs.wasNull() ? null : rewardId;
+        double finalPrice = rs.getDouble("final_price");
+        Double finalPriceOrNull = rs.wasNull() ? null : finalPrice;
+        return new Appointment(
+                rs.getInt("id"),
+                rs.getString("customer_name"),
+                rs.getInt("barber_id"),
+                rs.getInt("service_id"),
+                LocalDateTime.parse(rs.getString("appointment_time")),
+                rs.getString("status"),
+                rewardIdOrNull,
+                rs.getInt("points_spent"),
+                finalPriceOrNull
+        );
     }
 }

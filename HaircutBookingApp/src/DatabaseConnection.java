@@ -1,18 +1,28 @@
 package database;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public class DatabaseConnection {
     private static final String URL = "jdbc:sqlite:hair_salon.db";
 
     public static Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(URL);
+        Connection conn = DriverManager.getConnection(URL);
+        // If another connection is writing, wait up to 5 seconds instead of failing immediately.
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("PRAGMA busy_timeout = 5000");
+        }
+        return conn;
     }
 
     public static void initialize() {
@@ -94,6 +104,39 @@ public class DatabaseConnection {
                 (3, 'Free Classic Haircut (10+ visits)', 'FREE_SERVICE', 0, 10, 10, 1);
             """;
 
+        String durationTriggerInsert = """
+            CREATE TRIGGER IF NOT EXISTS trg_services_duration_insert
+            BEFORE INSERT ON services
+            WHEN NEW.duration_minutes NOT IN (15, 30, 45, 60)
+            BEGIN
+                SELECT RAISE(ABORT, 'Service duration must be 15, 30, 45 or 60 minutes');
+            END;
+            """;
+
+        String durationTriggerUpdate = """
+            CREATE TRIGGER IF NOT EXISTS trg_services_duration_update
+            BEFORE UPDATE OF duration_minutes ON services
+            WHEN NEW.duration_minutes NOT IN (15, 30, 45, 60)
+            BEGIN
+                SELECT RAISE(ABORT, 'Service duration must be 15, 30, 45 or 60 minutes');
+            END;
+            """;
+
+        String createShifts = """
+            CREATE TABLE IF NOT EXISTS barber_shifts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                barber_id INTEGER NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
+                CHECK (end_time > start_time),
+                FOREIGN KEY (barber_id) REFERENCES barbers(id)
+            );
+            """;
+
+        String createShiftIndex = """
+            CREATE INDEX IF NOT EXISTS idx_shifts_barber_start ON barber_shifts (barber_id, start_time);
+            """;
+
         String seedBarbers = """
             INSERT OR IGNORE INTO barbers (id, name, specialty) VALUES
                 (1, 'Mike', 'Skin Fades & Beard Work'),
@@ -105,25 +148,79 @@ public class DatabaseConnection {
             INSERT OR IGNORE INTO services (id, title, duration_minutes, price) VALUES
                 (1, 'Classic Haircut', 30, 25.00),
                 (2, 'Fade & Beard Trim', 45, 35.00),
-                (3, 'Buzz Cut', 20, 18.00);
+                (3, 'Buzz Cut', 30, 18.00);
             """;
 
         try (Connection conn = getConnection();
              Statement stmt = conn.createStatement()) {
             stmt.execute("PRAGMA foreign_keys = ON;");
+            boolean firstShiftSetup = !tableExists(conn, "barber_shifts");
             stmt.execute(createUsers);
             stmt.execute(createBarbers);
             stmt.execute(createServices);
+            // Databases from earlier versions may hold lengths that aren't 15/30/45/60:
+            // round them up (never shorter, so a barber is never double-booked by the change).
+            stmt.execute("""
+                UPDATE services
+                SET duration_minutes = MIN(60, MAX(15, ((duration_minutes + 14) / 15) * 15))
+                WHERE duration_minutes NOT IN (15, 30, 45, 60)
+                """);
+            stmt.execute(durationTriggerInsert);
+            stmt.execute(durationTriggerUpdate);
             stmt.execute(createAppointments);
             stmt.execute(createFavorites);
             stmt.execute(createRewards);
             stmt.execute(createRewardCatalog);
+            stmt.execute(createShifts);
+            stmt.execute(createShiftIndex);
             migrateAppointmentsTable(conn);
             stmt.execute(seedBarbers);
             stmt.execute(seedServices);
             stmt.execute(seedRewards);
+            if (firstShiftSetup) {
+                seedDefaultShifts(conn);
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to initialize SQLite database", e);
+        }
+    }
+
+    private static boolean tableExists(Connection conn, String table) throws SQLException {
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")) {
+            stmt.setString(1, table);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /** Demo data for a brand-new shifts table: every barber works 9am-5pm on weekdays for the next two weeks. */
+    private static void seedDefaultShifts(Connection conn) throws SQLException {
+        List<Integer> barberIds = new ArrayList<>();
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT id FROM barbers")) {
+            while (rs.next()) {
+                barberIds.add(rs.getInt("id"));
+            }
+        }
+
+        String sql = "INSERT INTO barber_shifts (barber_id, start_time, end_time) VALUES (?, ?, ?)";
+        try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+            LocalDate today = LocalDate.now();
+            for (int barberId : barberIds) {
+                for (int d = 0; d < 14; d++) {
+                    LocalDate date = today.plusDays(d);
+                    if (date.getDayOfWeek() == DayOfWeek.SATURDAY || date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+                        continue;
+                    }
+                    stmt.setInt(1, barberId);
+                    stmt.setString(2, date.atTime(9, 0).toString());
+                    stmt.setString(3, date.atTime(17, 0).toString());
+                    stmt.addBatch();
+                }
+            }
+            stmt.executeBatch();
         }
     }
 
