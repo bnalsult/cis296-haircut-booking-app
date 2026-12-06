@@ -2,6 +2,12 @@ package model;
 
 public enum BookingResult {
     BOOKED,
+    RESCHEDULED,
+    NO_CHANGE,
+    APPOINTMENT_NOT_FOUND,
+    NOT_RESCHEDULABLE,
+    EMAIL_REQUIRED,
+    INVALID_EMAIL,
     INVALID_START_TIME,
     ALREADY_HAS_APPOINTMENT,
     IN_THE_PAST,

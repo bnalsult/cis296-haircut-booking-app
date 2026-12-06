@@ -30,13 +30,27 @@ public class AvailabilityDAO {
 
     /** The barber's free blocks on a date: shift time not yet taken, and not in the past. */
     public List<TimeSlot> findFreeBlocks(int barberId, LocalDate date) throws SQLException {
+        return findFreeBlocks(barberId, date, null);
+    }
+
+    /**
+     * Same, but pretending the given appointment isn't there. Use this on the reschedule screen so the
+     * customer's own current time shows as available (it will be freed when they move).
+     */
+    public List<TimeSlot> findFreeBlocks(int barberId, LocalDate date, Integer ignoreAppointmentId) throws SQLException {
         try (Connection conn = DatabaseConnection.getConnection()) {
-            return freeBlocks(conn, barberId, date);
+            return freeBlocks(conn, barberId, date, ignoreAppointmentId);
         }
     }
 
     /** Start times a customer can choose for the given service on a date. */
     public List<LocalDateTime> findOpenStartTimes(int barberId, int serviceId, LocalDate date) throws SQLException {
+        return findOpenStartTimes(barberId, serviceId, date, null);
+    }
+
+    /** Same, but ignoring one appointment, for the reschedule screen. */
+    public List<LocalDateTime> findOpenStartTimes(int barberId, int serviceId, LocalDate date,
+                                                  Integer ignoreAppointmentId) throws SQLException {
         try (Connection conn = DatabaseConnection.getConnection()) {
             Service service = serviceDAO.findById(conn, serviceId);
             if (service == null) {
@@ -45,7 +59,7 @@ public class AvailabilityDAO {
             int minutes = service.getDurationMinutes();
 
             List<LocalDateTime> starts = new ArrayList<>();
-            for (TimeSlot block : freeBlocks(conn, barberId, date)) {
+            for (TimeSlot block : freeBlocks(conn, barberId, date, ignoreAppointmentId)) {
                 for (LocalDateTime t = block.start();
                      !t.plusMinutes(minutes).isAfter(block.end());
                      t = t.plusMinutes(STEP_MINUTES)) {
@@ -62,6 +76,12 @@ public class AvailabilityDAO {
 
     /** Why {@code wanted} can't be booked with this barber, or empty if it can. */
     static Optional<BookingResult> checkBookable(Connection conn, int barberId, TimeSlot wanted) throws SQLException {
+        return checkBookable(conn, barberId, wanted, null);
+    }
+
+    /** Same, ignoring one appointment (the one being rescheduled). */
+    static Optional<BookingResult> checkBookable(Connection conn, int barberId, TimeSlot wanted,
+                                                 Integer ignoreAppointmentId) throws SQLException {
         if (!BlockPolicy.isOnGrid(wanted.start())) {
             return Optional.of(BookingResult.INVALID_START_TIME);
         }
@@ -75,7 +95,7 @@ public class AvailabilityDAO {
             return Optional.of(BookingResult.OUTSIDE_SHIFT);
         }
 
-        boolean taken = occupiedBetween(conn, barberId, wanted.start(), wanted.end())
+        boolean taken = occupiedBetween(conn, barberId, wanted.start(), wanted.end(), ignoreAppointmentId)
                 .stream().anyMatch(wanted::overlaps);
         if (taken) {
             return Optional.of(BookingResult.SLOT_TAKEN);
@@ -106,6 +126,11 @@ public class AvailabilityDAO {
 
     /** Time ranges taken by the barber's appointments that overlap [from, to), sorted by start. */
     static List<TimeSlot> occupiedBetween(Connection conn, int barberId, LocalDateTime from, LocalDateTime to) throws SQLException {
+        return occupiedBetween(conn, barberId, from, to, null);
+    }
+
+    static List<TimeSlot> occupiedBetween(Connection conn, int barberId, LocalDateTime from, LocalDateTime to,
+                                          Integer ignoreAppointmentId) throws SQLException {
         // An appointment starting up to a day before 'from' could still run into the window.
         String sql = """
             SELECT a.appointment_time, s.duration_minutes
@@ -113,6 +138,7 @@ public class AvailabilityDAO {
             WHERE a.barber_id = ?
               AND a.status IN ('CONFIRMED', 'COMPLETED')
               AND a.appointment_time >= ? AND a.appointment_time < ?
+              AND (? IS NULL OR a.id <> ?)
             ORDER BY a.appointment_time
             """;
         TimeSlot window = new TimeSlot(from, to);
@@ -121,6 +147,13 @@ public class AvailabilityDAO {
             stmt.setInt(1, barberId);
             stmt.setString(2, DbUtil.fmt(from.minusDays(1)));
             stmt.setString(3, DbUtil.fmt(to));
+            if (ignoreAppointmentId == null) {
+                stmt.setNull(4, java.sql.Types.INTEGER);
+                stmt.setNull(5, java.sql.Types.INTEGER);
+            } else {
+                stmt.setInt(4, ignoreAppointmentId);
+                stmt.setInt(5, ignoreAppointmentId);
+            }
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     LocalDateTime start = LocalDateTime.parse(rs.getString("appointment_time"));
@@ -136,7 +169,8 @@ public class AvailabilityDAO {
 
     // ---------- Internals ----------
 
-    private List<TimeSlot> freeBlocks(Connection conn, int barberId, LocalDate date) throws SQLException {
+    private List<TimeSlot> freeBlocks(Connection conn, int barberId, LocalDate date,
+                                      Integer ignoreAppointmentId) throws SQLException {
         LocalDateTime dayStart = date.atStartOfDay();
         List<TimeSlot> shifts = shiftsOverlapping(conn, barberId, dayStart, dayStart.plusDays(1));
         if (shifts.isEmpty()) {
@@ -145,7 +179,7 @@ public class AvailabilityDAO {
 
         LocalDateTime from = shifts.stream().map(TimeSlot::start).min(LocalDateTime::compareTo).get();
         LocalDateTime to = shifts.stream().map(TimeSlot::end).max(LocalDateTime::compareTo).get();
-        List<TimeSlot> occupied = occupiedBetween(conn, barberId, from, to);
+        List<TimeSlot> occupied = occupiedBetween(conn, barberId, from, to, ignoreAppointmentId);
         LocalDateTime earliest = roundUpToStep(LocalDateTime.now());
 
         List<TimeSlot> free = new ArrayList<>();

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import model.CustomerName;
 
 public class DatabaseConnection {
     private static final String URL = "jdbc:sqlite:hair_salon.db";
@@ -63,6 +64,7 @@ public class DatabaseConnection {
                 reward_id INTEGER,
                 points_spent INTEGER NOT NULL DEFAULT 0,
                 final_price REAL,
+                reminder_sent_at TEXT,
                 FOREIGN KEY (barber_id) REFERENCES barbers(id),
                 FOREIGN KEY (service_id) REFERENCES services(id)
             );
@@ -122,6 +124,14 @@ public class DatabaseConnection {
             END;
             """;
 
+        String createCustomers = """
+            CREATE TABLE IF NOT EXISTS customers (
+                name_key TEXT PRIMARY KEY,   -- name without surrounding spaces, ASCII-lowercased
+                name TEXT NOT NULL,
+                email TEXT                   -- NULL until the customer gives one
+            );
+            """;
+
         String createShifts = """
             CREATE TABLE IF NOT EXISTS barber_shifts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -171,9 +181,11 @@ public class DatabaseConnection {
             stmt.execute(createFavorites);
             stmt.execute(createRewards);
             stmt.execute(createRewardCatalog);
+            stmt.execute(createCustomers);
             stmt.execute(createShifts);
             stmt.execute(createShiftIndex);
             migrateAppointmentsTable(conn);
+            backfillCustomers(conn);
             stmt.execute(seedBarbers);
             stmt.execute(seedServices);
             stmt.execute(seedRewards);
@@ -224,6 +236,33 @@ public class DatabaseConnection {
         }
     }
 
+    /**
+     * Gives every customer the app already knows about (from appointments, favorites or rewards) a row in
+     * the customers table, with no email yet. Existing rows, and any emails already saved, are untouched.
+     */
+    private static void backfillCustomers(Connection conn) throws SQLException {
+        List<String> names = new ArrayList<>();
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("""
+                 SELECT customer_name FROM appointments
+                 UNION SELECT customer_name FROM favorites
+                 UNION SELECT customer_name FROM rewards
+                 """)) {
+            while (rs.next()) {
+                names.add(rs.getString(1));
+            }
+        }
+        try (PreparedStatement stmt = conn.prepareStatement(
+                "INSERT OR IGNORE INTO customers (name_key, name, email) VALUES (?, ?, NULL)")) {
+            for (String name : names) {
+                stmt.setString(1, CustomerName.key(name));
+                stmt.setString(2, name.trim());
+                stmt.addBatch();
+            }
+            stmt.executeBatch();
+        }
+    }
+
     /** Upgrades databases created by earlier versions of the app. Safe to run every startup. */
     private static void migrateAppointmentsTable(Connection conn) throws SQLException {
         Set<String> columns = new HashSet<>();
@@ -239,6 +278,9 @@ public class DatabaseConnection {
             }
             if (!columns.contains("points_spent")) {
                 stmt.execute("ALTER TABLE appointments ADD COLUMN points_spent INTEGER NOT NULL DEFAULT 0");
+            }
+            if (!columns.contains("reminder_sent_at")) {
+                stmt.execute("ALTER TABLE appointments ADD COLUMN reminder_sent_at TEXT");
             }
             if (!columns.contains("final_price")) {
                 stmt.execute("ALTER TABLE appointments ADD COLUMN final_price REAL");

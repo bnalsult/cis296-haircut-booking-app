@@ -21,6 +21,7 @@ public class AppointmentDAO {
 
     private final RewardDAO rewardDAO = new RewardDAO();
     private final ServiceDAO serviceDAO = new ServiceDAO();
+    private final CustomerDAO customerDAO = new CustomerDAO();
 
     /** Books without using a reward. */
     public boolean save(Appointment appointment) throws SQLException {
@@ -37,6 +38,21 @@ public class AppointmentDAO {
      * booking goes through.
      */
     public BookingResult save(Appointment appointment, Integer rewardId) throws SQLException {
+        return book(appointment, rewardId, null, false);
+    }
+
+    /**
+     * Books like {@link #save(Appointment, Integer)}, but also makes sure the customer has an email on file
+     * so they can be sent reminders. If they already have one, {@code email} is ignored (use
+     * CustomerDAO.setEmail to change it). If they have none, it must be a valid address, which is saved
+     * together with the booking. Returns EMAIL_REQUIRED or INVALID_EMAIL, and books nothing, otherwise.
+     */
+    public BookingResult save(Appointment appointment, Integer rewardId, String email) throws SQLException {
+        return book(appointment, rewardId, email, true);
+    }
+
+    private BookingResult book(Appointment appointment, Integer rewardId, String email,
+                               boolean requireEmail) throws SQLException {
         try (Connection conn = DatabaseConnection.getConnection()) {
             DbUtil.begin(conn);
             try {
@@ -49,6 +65,19 @@ public class AppointmentDAO {
                 if (findUpcoming(conn, customer).isPresent()) {
                     DbUtil.rollback(conn);
                     return BookingResult.ALREADY_HAS_APPOINTMENT;
+                }
+
+                // Every customer gets a row in the customers table (email still empty if unknown).
+                customerDAO.ensureExists(conn, customer);
+                if (requireEmail && customerDAO.findEmail(conn, customer).isEmpty()) {
+                    if (email == null || email.isBlank()) {
+                        DbUtil.rollback(conn);
+                        return BookingResult.EMAIL_REQUIRED;
+                    }
+                    if (!customerDAO.setEmail(conn, customer, email)) {
+                        DbUtil.rollback(conn);
+                        return BookingResult.INVALID_EMAIL;
+                    }
                 }
 
                 LocalDateTime start = appointment.getAppointmentTime();
@@ -109,6 +138,85 @@ public class AppointmentDAO {
 
                 DbUtil.commit(conn);
                 return BookingResult.BOOKED;
+            } catch (SQLException | RuntimeException e) {
+                DbUtil.rollback(conn);
+                throw e;
+            }
+        }
+    }
+
+    /** Moves an appointment to a new time with the same barber. See the full version below. */
+    public BookingResult reschedule(int appointmentId, String customerName, LocalDateTime newStart) throws SQLException {
+        return reschedule(appointmentId, customerName, null, newStart);
+    }
+
+    /**
+     * Moves a customer's appointment to a new time, and optionally to a different barber
+     * (newBarberId = null keeps the current barber). The service, price and any reward used stay the same.
+     *
+     * The move is all-or-nothing: the new time goes through the same checks as a new booking
+     * (15-minute mark, not in the past, inside a shift, not overlapping anyone else), and if any check
+     * fails the appointment stays exactly where it was. The appointment's own old time is ignored
+     * during the checks, so it can move by 15 minutes even though the two times overlap.
+     *
+     * Only the customer's own CONFIRMED appointment that hasn't started yet can be moved.
+     * A reminder email already sent for the old time is forgotten, so the new time gets its own reminder.
+     */
+    public BookingResult reschedule(int appointmentId, String customerName, Integer newBarberId,
+                                    LocalDateTime newStart) throws SQLException {
+        try (Connection conn = DatabaseConnection.getConnection()) {
+            DbUtil.begin(conn);
+            try {
+                String selectSql = """
+                    SELECT a.barber_id, a.appointment_time, a.status, s.duration_minutes
+                    FROM appointments a JOIN services s ON s.id = a.service_id
+                    WHERE a.id = ? AND LOWER(TRIM(a.customer_name)) = LOWER(TRIM(?))
+                    """;
+                int currentBarberId;
+                LocalDateTime currentStart;
+                int durationMinutes;
+                try (PreparedStatement stmt = conn.prepareStatement(selectSql)) {
+                    stmt.setInt(1, appointmentId);
+                    stmt.setString(2, customerName);
+                    try (ResultSet rs = stmt.executeQuery()) {
+                        if (!rs.next()) {
+                            DbUtil.rollback(conn);
+                            return BookingResult.APPOINTMENT_NOT_FOUND;
+                        }
+                        if (!"CONFIRMED".equals(rs.getString("status"))
+                                || !LocalDateTime.parse(rs.getString("appointment_time")).isAfter(LocalDateTime.now())) {
+                            DbUtil.rollback(conn);
+                            return BookingResult.NOT_RESCHEDULABLE;
+                        }
+                        currentBarberId = rs.getInt("barber_id");
+                        currentStart = LocalDateTime.parse(rs.getString("appointment_time"));
+                        durationMinutes = rs.getInt("duration_minutes");
+                    }
+                }
+
+                int barberId = newBarberId == null ? currentBarberId : newBarberId;
+                if (barberId == currentBarberId && DbUtil.fmt(newStart).equals(DbUtil.fmt(currentStart))) {
+                    DbUtil.rollback(conn);
+                    return BookingResult.NO_CHANGE;
+                }
+
+                TimeSlot wanted = new TimeSlot(newStart, newStart.plusMinutes(durationMinutes));
+                Optional<BookingResult> problem = AvailabilityDAO.checkBookable(conn, barberId, wanted, appointmentId);
+                if (problem.isPresent()) {
+                    DbUtil.rollback(conn);
+                    return problem.get();
+                }
+
+                try (PreparedStatement stmt = conn.prepareStatement(
+                        "UPDATE appointments SET barber_id = ?, appointment_time = ?, reminder_sent_at = NULL WHERE id = ?")) {
+                    stmt.setInt(1, barberId);
+                    stmt.setString(2, DbUtil.fmt(newStart));
+                    stmt.setInt(3, appointmentId);
+                    stmt.executeUpdate();
+                }
+
+                DbUtil.commit(conn);
+                return BookingResult.RESCHEDULED;
             } catch (SQLException | RuntimeException e) {
                 DbUtil.rollback(conn);
                 throw e;
