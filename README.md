@@ -4,8 +4,7 @@
 
 Choose a barber, service and date to see available appointment times. Enter a customer name and reminder email, choose a time, and select **Book appointment**.
 
-Local booking screen revision `30ddb21`. The screenshot shows the Windows run before an appointment was submitted.
-
+Commit `ba2ceae` added the customer booking screen. When a customer tries to book a second appointment, the app displays “You already have an upcoming appointment.”
 ![Customer booking form running on Windows](docs/screenshots/booking-screen.webp)
 
 ## Earlier commits
