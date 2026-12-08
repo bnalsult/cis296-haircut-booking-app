@@ -16,7 +16,7 @@ public record TimeSlot(LocalDateTime start, LocalDateTime end) {
         return start.isBefore(other.end) && other.start.isBefore(end);
     }
 
-    /** True if {@code other} fits entirely inside this slot. */
+    /** True if code other fits entirely inside this slot. */
     public boolean contains(TimeSlot other) {
         return !other.start.isBefore(start) && !other.end.isAfter(end);
     }
