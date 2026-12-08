@@ -263,7 +263,13 @@ public class DatabaseConnection {
         }
     }
 
-    /** Upgrades databases created by earlier versions of the app. Safe to run every startup. */
+    /** 
+     * Upgrades databases created by earlier versions of the app. Safe to run every startup. 
+     * 
+     * Gen-AI Usage:
+     *     AI was used to create this function to upgrade the appointments table from the previous version.
+    */
+
     private static void migrateAppointmentsTable(Connection conn) throws SQLException {
         Set<String> columns = new HashSet<>();
         try (Statement stmt = conn.createStatement();

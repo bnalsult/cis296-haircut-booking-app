@@ -19,6 +19,9 @@ import model.TimeSlot;
 /**
  * A barber's availability is their shifts minus the time already taken by appointments.
  * Appointments that are CONFIRMED or COMPLETED take up time; CANCELLED ones free it again.
+ * 
+ * Gen-AI Usage:
+ *     AI was used to create this class to integrate with the database and allow for shift management for barbers.
  */
 public class AvailabilityDAO {
     /** Start times offered to customers are this many minutes apart within a free block. */

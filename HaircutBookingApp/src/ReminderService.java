@@ -23,6 +23,9 @@ import model.DueReminder;
  * appointment. Appointments booked less than an hour ahead are reminded at the next check. Each
  * appointment is reminded once; if its time changes (rescheduled) it is reminded again for the new time.
  * Customers without an email are skipped until one is added.
+ * 
+ * Gen-AI Usage:
+ *    AI was used to create this class to integrate with the database and allow for sending email reminders to customers about their appointments.
  */
 public class ReminderService {
     /** How long before the appointment the reminder is sent. */

@@ -23,6 +23,9 @@ import model.Emails;
  * Supports implicit TLS (usually port 465), STARTTLS (usually port 587), and no encryption
  * (only for a local test server; credentials are refused without encryption).
  * Server certificates and host names are verified.
+ * 
+ * Gen-AI Usage:
+ *    AI was used to create this class to integrate with the database and allow for sending email reminders to customers about their appointments.
  */
 public class SmtpEmailSender implements EmailSender {
 

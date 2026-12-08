@@ -1,5 +1,11 @@
 package model;
 
+/* Gen-AI Usage:
+
+    AI was used to create this enum using the design requirements and existing code.
+    
+*/
+
 public enum BookingResult {
     BOOKED,
     RESCHEDULED,

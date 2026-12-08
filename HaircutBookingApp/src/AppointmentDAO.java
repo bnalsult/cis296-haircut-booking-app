@@ -46,6 +46,9 @@ public class AppointmentDAO {
      * so they can be sent reminders. If they already have one, {@code email} is ignored (use
      * CustomerDAO.setEmail to change it). If they have none, it must be a valid address, which is saved
      * together with the booking. Returns EMAIL_REQUIRED or INVALID_EMAIL, and books nothing, otherwise.
+     * 
+     * Gen-AI Usage:
+     *     AI was used to create this comment.
      */
     public BookingResult save(Appointment appointment, Integer rewardId, String email) throws SQLException {
         return book(appointment, rewardId, email, true);
@@ -53,6 +56,8 @@ public class AppointmentDAO {
 
     private BookingResult book(Appointment appointment, Integer rewardId, String email,
                                boolean requireEmail) throws SQLException {
+
+        // Moved the whole method body into a try-with-resources block to ensure the connection is closed properly.
         try (Connection conn = DatabaseConnection.getConnection()) {
             DbUtil.begin(conn);
             try {

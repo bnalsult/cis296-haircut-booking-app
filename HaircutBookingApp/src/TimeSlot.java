@@ -3,7 +3,7 @@ package model;
 import java.time.Duration;
 import java.time.LocalDateTime;
 
-/** A half-open time range [start, end). Two slots that merely touch (one ends when the other starts) do not overlap. */
+/** A half-open time range [start, end). Slots with the same start and end time do not overlap. */
 public record TimeSlot(LocalDateTime start, LocalDateTime end) {
 
     public TimeSlot {

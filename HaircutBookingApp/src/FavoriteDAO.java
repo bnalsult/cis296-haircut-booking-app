@@ -5,6 +5,12 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 
+/* Gen-AI Usage:
+
+    AI was used to create this class using the design requirements and existing code.
+    
+*/
+
 public class FavoriteDAO {
 
     /** Marks a barber as a favorite. Safe to call twice. */

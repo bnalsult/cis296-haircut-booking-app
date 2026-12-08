@@ -1,7 +1,7 @@
 package model;
 
 /**
- * One redeemable reward from the catalog. Requirements are all optional except the points cost:
+ * One redeemable reward from the catalog (created by business owner/admin). Requirements are all optional except the points cost:
  * - pointsCost:         points spent on redemption
  * - minLifetimeVisits:  completed visits the customer needs before they can redeem (0 = none)
  * - serviceId:          if set, the reward only applies to that service (null = any service)
@@ -41,7 +41,11 @@ public class Reward {
         return this.serviceId == null || this.serviceId == serviceId;
     }
 
-    /** The price the customer pays for a service that originally costs {@code originalPrice}. */
+    /** The price the customer pays for a service that originally costs {@code originalPrice}. 
+     * 
+     * Gen-AI Usage:
+     *     AI was used to create this comment.
+    */
     public double priceFor(double originalPrice) {
         return type.apply(originalPrice, value);
     }

@@ -13,7 +13,7 @@ import model.BlockPolicy;
 import model.Shift;
 import model.TimeSlot;
 
-/** Manages the periods each barber works. A barber's shifts never overlap each other. */
+/** Manages the periods each barber works. */
 public class ShiftDAO {
 
     /**
