@@ -16,6 +16,7 @@
             <ComboBox fx:id="barberBox" promptText="Choose a barber" maxWidth="Infinity"/>
             <ComboBox fx:id="serviceBox" promptText="Choose a service" maxWidth="Infinity"/>
             <DatePicker fx:id="datePicker" maxWidth="Infinity"/>
+            <Label fx:id="warningLabel" style="-fx-text-fill: #d97706; -fx-font-weight: bold;"/>
             <ComboBox fx:id="timeBox" promptText="Choose a time" maxWidth="Infinity"/>
             <Button text="Book" onAction="#onBook" maxWidth="Infinity"/>
             <Label fx:id="bookMessage"/>

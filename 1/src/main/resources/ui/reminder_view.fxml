@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox xmlns:fx="http://javafx.com/fxml" fx:controller="app.ReminderController" spacing="12">
+    <padding><Insets top="30" right="30" bottom="30" left="30"/></padding>
+
+    <Label text="Appointment Booked!" style="-fx-font-size: 22px; -fx-font-weight: bold;"/>
+    <Label fx:id="summaryLabel" wrapText="true"/>
+
+    <Label text="Want a reminder? Enter your email or phone number." style="-fx-padding: 15 0 0 0;"/>
+    <TextField fx:id="contactField" promptText="Email or phone number"/>
+    <Button fx:id="saveButton" text="Set Reminder" onAction="#onSave" maxWidth="Infinity"/>
+    <Label fx:id="messageLabel" wrapText="true"/>
+
+    <Button text="Back to Booking" onAction="#onBack"/>
+</VBox>
