@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/HaircutBookingApp.iml" filepath="$PROJECT_DIR$/HaircutBookingApp.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/cis296-haircut-booking-app.iml" filepath="$PROJECT_DIR$/.idea/cis296-haircut-booking-app.iml" />
     </modules>
   </component>
 </project>

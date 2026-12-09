@@ -52,14 +52,12 @@ public class AppointmentDAO {
     // A customer's upcoming (not cancelled) appointments, soonest first.
     public List<Appointment> findByCustomer(String customerName) throws SQLException {
         List<Appointment> list = new ArrayList<>();
-        String sql = """
-            SELECT a.id, a.appointment_time, b.name AS barber, s.title AS service
-            FROM appointments a
-            JOIN barbers b ON b.id = a.barber_id
-            JOIN services s ON s.id = a.service_id
-            WHERE LOWER(TRIM(a.customer_name)) = LOWER(TRIM(?)) AND a.status = 'CONFIRMED'
-            ORDER BY a.appointment_time
-            """;
+        String sql = "SELECT a.id, a.appointment_time, b.name AS barber, s.title AS service\n" +
+                     "FROM appointments a\n" +
+                     "JOIN barbers b ON b.id = a.barber_id\n" +
+                     "JOIN services s ON s.id = a.service_id\n" +
+                     "WHERE LOWER(TRIM(a.customer_name)) = LOWER(TRIM(?)) AND a.status = 'CONFIRMED'\n" +
+                     "ORDER BY a.appointment_time\n";
         try (Connection conn = DatabaseConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, customerName);
